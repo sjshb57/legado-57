@@ -7,6 +7,7 @@
         defaultSuffix: '章',
         preserveSuffixes: '卷次'
     };
+
     var digits = {};
     ['零〇', '一壹', '二两兩贰貳', '三叁參', '四肆', '五伍', '六陆陸', '七柒', '八捌', '九玖'].forEach(function(group, n) {
         for (var i = 0; i < group.length; i++) digits[group.charAt(i)] = n;
@@ -21,21 +22,25 @@
         '万': 10000,
         '萬': 10000
     };
+
     var chars = Object.keys(digits).concat(Object.keys(units)).join('');
 
     function escapeClass(s) {
         return s.replace(/[\\\]\[\-\^]/g, '\\$&');
     }
+
     var suffixes = '章节回集卷部篇话讲段' + Config.preserveSuffixes;
     var timeUnits = '季年月日周天期次'.split('').filter(function(c) {
         return suffixes.indexOf(c) < 0;
     }).join('');
     var timeGuard = timeUnits ? new RegExp('^[' + escapeClass(timeUnits) + ']') : null;
     var chapter = new RegExp('^(第)?(\\d+|[' + chars + ']+)([' + escapeClass(suffixes) + ']?)([\\s\\S]*)$');
+
     var escaped = escapeClass(Config.punctuationsToRemove);
     var leading = new RegExp('^[\\s' + escaped + ']+');
     var trailing = new RegExp('[\\s' + escaped + ']+$');
     var all = escaped ? new RegExp('[' + escaped + ']', 'g') : null;
+
     var halfToFull = {
         ':': '：',
         '!': '！',
@@ -43,6 +48,7 @@
         ',': '，',
         ';': '；'
     };
+
     var blacklist = /求(?:月票|推荐票|订阅|收藏|打赏)|(?:已|待|补|加)更新|已更|加更|补更|上架(?:感言|通知)?|新书(?:发布|推荐)|章节(?:说明|通知)|免费领取|节日快乐/;
 
     function convert(s) {
@@ -100,14 +106,17 @@
         if (/^[：、；？！。，…]/.test(c)) return prefix + part;
         return prefix + ' ' + part;
     }
+
     var title = brackets(String(result).trim().replace(/[０-９]/g, function(c) {
         return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
     }));
+
     if (/^\d+\./.test(title)) {
         var stripped = title.replace(/^[\d.]+/, '').trim();
         if (!stripped) return title;
         title = stripped;
     }
+
     var m = chapter.exec(title);
     if (!m) return clean(title);
     var number = m[2],
@@ -115,7 +124,9 @@
         part = m[4];
     if (!m[1] && !/^\d+$/.test(number) && !suffix) return clean(title);
     if (!suffix && timeGuard && timeGuard.test(part)) return clean(title);
+
     suffix = suffix && Config.preserveSuffixes.indexOf(suffix) >= 0 ? suffix : Config.defaultSuffix;
     number = convert(number);
+
     return assemble(Number(number) === 0 && Config.convertZeroToPreface ? '序' + suffix : '第' + number + suffix, part);
 })();
