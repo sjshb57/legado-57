@@ -1,41 +1,41 @@
 @js:
 (function() {
-    const Config = {
+    // sjshb57 | https://github.com/sjshb57/legado-57 | v3.1.0
+    var Config = {
         punctuationsToRemove: '.。,，、',
         convertZeroToPreface: false,
         defaultSuffix: '章',
         preserveSuffixes: '卷次'
     };
-
-    var punctEscape = /[-\]\\\^[\/.*+?()|{}$]/g;
-    var escaped = Config.punctuationsToRemove.replace(punctEscape, '\\$&');
-    var baseSuffixes = '章节回集卷部篇话讲段';
-    var extraSuffixes = '';
-    for (var si = 0; si < Config.preserveSuffixes.length; si++) {
-        var sch = Config.preserveSuffixes.charAt(si);
-        var schEscaped = sch.replace(punctEscape, '\\$&');
-        if (baseSuffixes.indexOf(sch) < 0 && extraSuffixes.indexOf(sch) < 0) extraSuffixes += schEscaped;
-    }
-    var allSuffixes = baseSuffixes + extraSuffixes;
-    var timeUnitsBase = '季年月日周天期次';
-    var timeUnits = '';
-    for (var ti = 0; ti < timeUnitsBase.length; ti++) {
-        var tch = timeUnitsBase.charAt(ti);
-        if (allSuffixes.indexOf(tch) < 0) timeUnits += tch;
-    }
-    var Regex = {
-        patterns: {
-            chapter: new RegExp('^第(\\d+|[零〇一二三四五六七八九十百千两万壹贰叁肆伍陆柒捌玖拾佰仟萬貳參陸]+)([' + allSuffixes + ']?)(.*)'),
-            digitalChapter: new RegExp('^(\\d+)([' + allSuffixes + ']?)(.*)'),
-            digitalTimeUnit: timeUnits ? new RegExp('^\\d+[' + timeUnits + ']') : null,
-            leadingTimeUnit: timeUnits ? new RegExp('^[' + timeUnits + ']') : null,
-            chinesePunctuation: /^[：、；？！。…]/,
-            leadingPunctuations: new RegExp('^[\\s' + escaped + ']+'),
-            trailingPunctuations: new RegExp('[\\s' + escaped + ']+$'),
-            allPunctuations: new RegExp('[' + escaped + ']', 'g')
-        }
+    var digits = {};
+    ['零〇', '一壹', '二两兩贰貳', '三叁參', '四肆', '五伍', '六陆陸', '七柒', '八捌', '九玖'].forEach(function(group, n) {
+        for (var i = 0; i < group.length; i++) digits[group.charAt(i)] = n;
+    });
+    var units = {
+        '十': 10,
+        '拾': 10,
+        '百': 100,
+        '佰': 100,
+        '千': 1000,
+        '仟': 1000,
+        '万': 10000,
+        '萬': 10000
     };
+    var chars = Object.keys(digits).concat(Object.keys(units)).join('');
 
+    function escapeClass(s) {
+        return s.replace(/[\\\]\[\-\^]/g, '\\$&');
+    }
+    var suffixes = '章节回集卷部篇话讲段' + Config.preserveSuffixes;
+    var timeUnits = '季年月日周天期次'.split('').filter(function(c) {
+        return suffixes.indexOf(c) < 0;
+    }).join('');
+    var timeGuard = timeUnits ? new RegExp('^[' + escapeClass(timeUnits) + ']') : null;
+    var chapter = new RegExp('^(第)?(\\d+|[' + chars + ']+)([' + escapeClass(suffixes) + ']?)([\\s\\S]*)$');
+    var escaped = escapeClass(Config.punctuationsToRemove);
+    var leading = new RegExp('^[\\s' + escaped + ']+');
+    var trailing = new RegExp('[\\s' + escaped + ']+$');
+    var all = escaped ? new RegExp('[' + escaped + ']', 'g') : null;
     var halfToFull = {
         ':': '：',
         '!': '！',
@@ -43,138 +43,79 @@
         ',': '，',
         ';': '；'
     };
+    var blacklist = /求(?:月票|推荐票|订阅|收藏|打赏)|(?:已|待|补|加)更新|已更|加更|补更|上架(?:感言|通知)?|新书(?:发布|推荐)|章节(?:说明|通知)|免费领取|节日快乐/;
 
-    var NumberConverter = {
-        map: {
-            '零': 0,
-            '〇': 0,
-            '一': 1,
-            '二': 2,
-            '两': 2,
-            '三': 3,
-            '四': 4,
-            '五': 5,
-            '六': 6,
-            '七': 7,
-            '八': 8,
-            '九': 9,
-
-            '十': 10,
-            '百': 100,
-            '千': 1000,
-            '万': 10000,
-
-            '壹': 1,
-            '贰': 2,
-            '叁': 3,
-            '肆': 4,
-            '伍': 5,
-            '陆': 6,
-            '柒': 7,
-            '捌': 8,
-            '玖': 9,
-            '拾': 10,
-            '佰': 100,
-            '仟': 1000,
-            '萬': 10000,
-
-            '貳': 2,
-            '參': 3,
-            '陸': 6
-        },
-
-        convert: function(chineseNum) {
-            var total = 0;
-            var temp = 0;
-
-            for (var i = 0; i < chineseNum.length; i++) {
-                var val = this.map[chineseNum.charAt(i)];
-                if (val === 10 || val === 100 || val === 1000 || val === 10000) {
-                    temp = (temp === 0 ? 1 : temp) * val;
-                    total += temp;
-                    temp = 0;
-                } else if (val !== undefined) {
-                    temp += val;
-                }
+    function convert(s) {
+        if (/^\d+$/.test(s)) return s;
+        var total = 0,
+            section = 0,
+            pending = '',
+            hasUnit = false;
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charAt(i),
+                u = units[c];
+            if (!u) {
+                pending += digits[c];
+                continue;
             }
-
-            return total + temp;
+            hasUnit = true;
+            var n = pending === '' ? null : Number(pending);
+            pending = '';
+            if (u < 10000) section += (n === null ? 1 : n) * u;
+            else {
+                section += n === null ? 0 : n;
+                total += (section || 1) * u;
+                section = 0;
+            }
         }
-    };
+        return hasUnit ? String(total + section + Number(pending || 0)) : pending;
+    }
 
-    function assemble(prefix, suffix, titlePart) {
-        var hadSpace = /^\s/.test(titlePart);
-        var cleanPart = titlePart
-            .replace(Regex.patterns.leadingPunctuations, '')
-            .replace(Regex.patterns.trailingPunctuations, '');
-        if (!cleanPart) return prefix + suffix;
-        var firstChar = cleanPart.charAt(0);
-        if (halfToFull[firstChar]) {
-            return prefix + suffix + halfToFull[firstChar] + cleanPart.slice(1).replace(/^\s+/, '');
-        } else if (Regex.patterns.chinesePunctuation.test(firstChar)) {
-            return prefix + suffix + cleanPart;
-        } else if (hadSpace || /[\u4e00-\u9fff\w]/.test(firstChar)) {
-            return prefix + suffix + ' ' + cleanPart;
-        } else {
-            return prefix + suffix + cleanPart;
+    function brackets(s) {
+        var stack = [''];
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charAt(i);
+            if (c === '(' || c === '（') stack.push('');
+            else if ((c === ')' || c === '）') && stack.length > 1) close();
+            else stack[stack.length - 1] += c;
+        }
+        while (stack.length > 1) close();
+        return stack[0].replace(/　/g, ' ').replace(/ {2,}/g, ' ').trim();
+
+        function close() {
+            var inner = stack.pop().trim();
+            if (!blacklist.test(inner)) stack[stack.length - 1] += ' (' + inner + ') ';
         }
     }
 
-    function resolveSuffix(originalSuffix) {
-        return (originalSuffix && Config.preserveSuffixes.indexOf(originalSuffix) >= 0) ?
-            originalSuffix : Config.defaultSuffix;
+    function clean(s) {
+        return all ? s.replace(all, '') : s;
     }
 
-    function processTitle(title) {
-        var bracketBlacklist = /[票更快祝新迎章订架求免]/;
-        title = title.replace(/[（(]([^）)]*)[）)]/g, function(_, inner) {
-            return bracketBlacklist.test(inner) ? '' : ' (' + inner + ') ';
-        });
-        title = title.replace(/[（(]([^）)]*)$/, function(_, inner) {
-            return bracketBlacklist.test(inner) ? '' : ' (' + inner + ')';
-        });
-        title = title.replace(/ {2,}/g, ' ').replace(/^ +| +$/g, '');
-
-        if (/^\d+\./.test(title)) {
-            var stripped = title.replace(/^[\d.]+/, '').replace(/^\s+|\s+$/g, '');
-
-            if (!stripped) return title;
-            title = stripped;
-        }
-
-        var cleaned = title.replace(Regex.patterns.allPunctuations, '');
-
-        if (Regex.patterns.digitalTimeUnit && Regex.patterns.digitalTimeUnit.test(title)) {
-            return cleaned;
-        }
-        var digitalMatch = title.match(Regex.patterns.digitalChapter);
-        if (digitalMatch) {
-            return assemble('第' + digitalMatch[1], resolveSuffix(digitalMatch[2]), digitalMatch[3]);
-        }
-
-        if (title.charAt(0) !== '第') return cleaned;
-
-        var match = title.match(Regex.patterns.chapter);
-        if (!match) return cleaned;
-
-        var chineseNum = match[1];
-        var originalSuffix = match[2];
-        var titlePart = match[3] || '';
-
-        if (!originalSuffix && Regex.patterns.leadingTimeUnit &&
-            Regex.patterns.leadingTimeUnit.test(titlePart.replace(/^\s+/, ''))) {
-            return cleaned;
-        }
-
-        var suffix = resolveSuffix(originalSuffix);
-
-        var number = /^\d+$/.test(chineseNum) ? chineseNum : NumberConverter.convert(chineseNum);
-
-        if (Number(number) === 0 && Config.convertZeroToPreface) {
-            return assemble('', '序' + suffix, titlePart);
-        }
-        return assemble('第' + number, suffix, titlePart);
+    function assemble(prefix, part) {
+        part = part.replace(leading, '').replace(trailing, '');
+        if (!part) return prefix;
+        var c = part.charAt(0);
+        if (halfToFull[c]) return prefix + halfToFull[c] + part.slice(1).replace(/^\s+/, '');
+        if (/^[：、；？！。，…]/.test(c)) return prefix + part;
+        return prefix + ' ' + part;
     }
-
-    return processTitle(result);
+    var title = brackets(String(result).trim().replace(/[０-９]/g, function(c) {
+        return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+    }));
+    if (/^\d+\./.test(title)) {
+        var stripped = title.replace(/^[\d.]+/, '').trim();
+        if (!stripped) return title;
+        title = stripped;
+    }
+    var m = chapter.exec(title);
+    if (!m) return clean(title);
+    var number = m[2],
+        suffix = m[3],
+        part = m[4];
+    if (!m[1] && !/^\d+$/.test(number) && !suffix) return clean(title);
+    if (!suffix && timeGuard && timeGuard.test(part)) return clean(title);
+    suffix = suffix && Config.preserveSuffixes.indexOf(suffix) >= 0 ? suffix : Config.defaultSuffix;
+    number = convert(number);
+    return assemble(Number(number) === 0 && Config.convertZeroToPreface ? '序' + suffix : '第' + number + suffix, part);
 })();
